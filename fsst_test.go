@@ -7,6 +7,19 @@ import (
 	"testing"
 )
 
+func codecs(t testing.TB, data []byte) (*Compressor, *Decompressor) {
+	t.Helper()
+	c, err := NewCompressor(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := NewDecompressor(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, d
+}
+
 func TestRoundtrip(t *testing.T) {
 	testCases := []struct {
 		name   string
@@ -39,13 +52,15 @@ func TestRoundtrip(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dict := Build(tc.inputs)
 
-			c, _ := NewCompressor(dict)
-			d, _ := NewDecompressor(dict)
+			c, d := codecs(t, dict)
 
 			for _, origStr := range tc.inputs {
 				origBytes := []byte(origStr)
 				compBytes := c.Compress(origBytes)
-				decompBytes, _ := d.Decompress(compBytes)
+				decompBytes, err := d.Decompress(compBytes)
+				if err != nil {
+					t.Fatal(err)
+				}
 
 				if !bytes.Equal(origBytes, decompBytes) {
 					t.Errorf(`Roundtrip mismatch:
@@ -91,7 +106,7 @@ func calculateWeightedAverageRatio(t *testing.T, filePaths []string) float64 {
 		totalOriginalSize += originalSize
 
 		dict := Build(lines)
-		c, _ := NewCompressor(dict)
+		c, _ := codecs(t, dict)
 
 		for _, line := range lines {
 			totalCompressedSize += int64(len(c.Compress([]byte(line))))
@@ -155,60 +170,36 @@ func TestAverageCompressionRatio(t *testing.T) {
 	}
 }
 
-func benchmarkCompress(b *testing.B, filename string) {
-	lines, totalBytes := readTestData(b, filename)
-	dict := Build(lines)
-	c, _ := NewCompressor(dict)
-
-	byteLines := make([][]byte, len(lines))
-	for i, s := range lines {
-		byteLines[i] = []byte(s)
-	}
-
-	avgLineBytes := totalBytes / int64(len(lines))
-	b.SetBytes(avgLineBytes)
-	b.ResetTimer()
-	b.ReportAllocs()
-
-	lineIdx := 0
-	for i := 0; i < b.N; i++ {
-		_ = c.Compress(byteLines[lineIdx])
-
-		lineIdx++
-		if lineIdx >= len(byteLines) {
-			lineIdx = 0
+func BenchmarkRecords(b *testing.B) {
+	for _, name := range []string{"urls", "city", "email", "enwiki", "ruwiki", "chinese", "genome"} {
+		lines, n := readTestData(b, name)
+		dict := Build(lines)
+		c, d := codecs(b, dict)
+		raw, compressed := make([][]byte, len(lines)), make([][]byte, len(lines))
+		for i, s := range lines {
+			raw[i] = []byte(s)
+			compressed[i] = c.Compress(raw[i])
+			if got, err := d.Decompress(compressed[i]); err != nil || !bytes.Equal(got, raw[i]) {
+				b.Fatalf("%s record %d: round trip failed", name, i)
+			}
 		}
+		b.Run("Compress/"+name, func(b *testing.B) {
+			b.SetBytes(n)
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				for _, s := range raw {
+					_ = c.Compress(s)
+				}
+			}
+		})
+		b.Run("Decompress/"+name, func(b *testing.B) {
+			b.SetBytes(n)
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				for _, s := range compressed {
+					_, _ = d.Decompress(s)
+				}
+			}
+		})
 	}
 }
-
-func benchmarkDecompress(b *testing.B, filename string) {
-	lines, totalBytes := readTestData(b, filename)
-	dict := Build(lines)
-	c, _ := NewCompressor(dict)
-	d, _ := NewDecompressor(dict)
-
-	compressedLines := make([][]byte, len(lines))
-	for i, s := range lines {
-		compressedLines[i] = c.Compress([]byte(s))
-	}
-
-	avgLineBytes := totalBytes / int64(len(lines))
-	b.SetBytes(avgLineBytes)
-	b.ResetTimer()
-	b.ReportAllocs()
-
-	lineIdx := 0
-	for i := 0; i < b.N; i++ {
-		_, _ = d.Decompress(compressedLines[lineIdx])
-
-		lineIdx++
-		if lineIdx >= len(compressedLines) {
-			lineIdx = 0
-		}
-	}
-}
-
-func BenchmarkCompress_URLs(b *testing.B)     { benchmarkCompress(b, "urls") }
-func BenchmarkDecompress_URLs(b *testing.B)   { benchmarkDecompress(b, "urls") }
-func BenchmarkCompress_Cities(b *testing.B)   { benchmarkCompress(b, "city") }
-func BenchmarkDecompress_Cities(b *testing.B) { benchmarkDecompress(b, "city") }

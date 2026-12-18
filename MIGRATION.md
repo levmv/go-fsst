@@ -17,6 +17,13 @@ programs that called `Compress`. For an archived binary, `go version -m`
 includes its Go version. The program that trained the dictionary may have
 used a different version.
 
+Give the converter the exact bytes returned by `Build`. If you stored a
+v0.1 dictionary in a fixed-size field, extract the dictionary first.
+The v0.1 reader ignored trailing bytes, but the converter rejects them.
+For a valid v0.1 header, the length in bytes is eight plus the sum of
+`int(header[i]) * (8 - i)` for indices 0 through 7. Check the length
+against the field size. Trimming trailing zeros can remove symbol data.
+
 Run the v0.1.2 tool with the writer's Go version. The commands below use
 Go 1.23.12 as an example. Check the Go version printed by the tool.
 
@@ -56,5 +63,7 @@ old and new binaries during the transition. The v0.1 codec cannot open the
 new dictionary, and the v0.2 codec rejects unversioned dictionaries.
 
 Check known records and any lookups that use compressed keys. The new
-dictionary is seven bytes longer. Update any external length fields,
-checksums or file identifiers that refer to its serialized bytes.
+dictionary is seven bytes longer. The maximum serialized size
+(`fsst.MaxSize`) increases from 2,048 to 2,055 bytes. Update any fixed
+buffers, external length fields, checksums or file identifiers that
+refer to the serialized dictionary.

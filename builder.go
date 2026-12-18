@@ -1,134 +1,134 @@
 package fsst
 
 import (
-	"container/heap"
-)
+	"bytes"
+	"slices"
 
-// Build creates an FSST dictionary from a slice of sample strings.
-func Build(text []string) []byte {
-	var b builder
-	return b.build(text)
-}
+	"github.com/levmv/go-fsst/internal/dict"
+)
 
 const (
 	SampleTarget = 1 << 14
 	SampleMax    = 1 << 15
 	SampleLine   = 512
-
-	MaxSymbolLength = 8
-	NumSymbols      = 256
 )
 
-type builder struct {
-	table  *symbolTable
-	count1 [512]int16
-	count2 [512][512]int16
-}
-
-func (b *builder) build(text []string) []byte {
-	b.table = newSymbolTable()
-
-	for sampleFrac := 8; sampleFrac <= 128; sampleFrac += 30 {
-		b.compressCount(sampleFrac, text)
-		b.table = b.makeTable()
-
-		b.count1 = [512]int16{}
-		b.count2 = [512][512]int16{}
+// Build trains a versioned dictionary from sample strings. It never forms
+// symbols across record boundaries. An empty sample produces a valid
+// dictionary that encodes every input byte as an escaped literal.
+func Build(text []string) []byte {
+	var b builder
+	var literals [NumSymbols]byte
+	for i := range literals {
+		literals[i] = byte(i)
+		b.symbols[i] = literals[i : i+1 : i+1]
 	}
-	return b.finalize()
-}
 
-func (b *builder) compressCount(sf int, text []string) int {
-	var compressedSize int
-	for i, str := range text {
-		if sf < 128 && int(fsst_hash(uint64(i))&127) > sf {
-			continue
+	var symbols [][]byte
+	for fraction := 8; fraction <= 128; fraction += 30 {
+		b.index.init(symbols)
+		b.count(text, fraction)
+		symbols = b.selectSymbols()
+		if fraction == 128 {
+			break
 		}
-		str := []byte(str)
-		cur := 0
-		end := len(str)
-		if end == 0 {
-			continue
-		}
-		var code2 uint16
-		code1, len1 := b.table.findLongestSymbol(str[cur:])
-		for {
-			b.count1[code1] += 1
-			cur += len1 // len(b.table.Symbols[code1])
-			compressedSize += 1 + isEscapeCode(code1)
 
-			if cur == end {
-				break
+		// Keep gain order among equal-length matches during training.
+		// The order determines how tied candidates enter the next heap.
+		slices.SortStableFunc(symbols, func(a, b []byte) int {
+			if a[0] != b[0] {
+				return int(a[0]) - int(b[0])
 			}
-
-			code2, len1 = b.table.findLongestSymbol(str[cur:])
-			b.count2[code1][code2] += 1
-			code1 = code2
-		}
+			return len(b) - len(a)
+		})
+		copy(b.symbols[NumSymbols:], symbols)
+		clear(b.single[:])
 	}
-	return compressedSize
+
+	// Training is over. Canonicalize ties for new dictionaries only.
+	// Migrated dictionaries must retain the writer's original tie order.
+	slices.SortFunc(symbols, bytes.Compare)
+	return dict.Encode(symbols)
 }
 
-func (b *builder) makeTable() *symbolTable {
-	pq := priorityQueue{}
-	nst := newSymbolTable()
-	addCandidate := func(symbol string, count int) {
-		gain := len(symbol) * count
+// Codes below NumSymbols represent raw bytes, the rest represent matches.
+// Allocate pair counters only for observed prefixes and reuse the rows.
+type builder struct {
+	index      symbolIndex
+	symbols    [2 * NumSymbols][]byte
+	single     [2 * NumSymbols]int64
+	pairs      [2 * NumSymbols]*[2 * NumSymbols]int64
+	candidates priorityQueue
+}
 
-		if len(symbol) == 1 {
+func (b *builder) count(text []string, fraction int) {
+	for i, str := range text {
+		// Grow the same deterministic sample each round, ending with all rows.
+		h := uint64(i) * 2971215073
+		if len(str) == 0 || int((h^(h>>15))&127) > fraction {
+			continue
+		}
+		input := []byte(str)
+		prev, n := b.index.findLongestSymbol(input)
+		b.single[prev]++
+		for n < len(input) {
+			input = input[n:]
+			code, size := b.index.findLongestSymbol(input)
+			b.single[code]++
+			row := b.pairs[prev]
+			if row == nil {
+				row = new([2 * NumSymbols]int64)
+				b.pairs[prev] = row
+			}
+			row[code]++
+			prev, n = code, size
+		}
+	}
+}
+
+func (b *builder) selectSymbols() [][]byte {
+	pq := b.candidates[:0]
+	for first, count := range b.single {
+		if count == 0 {
+			continue
+		}
+		n := len(b.symbols[first])
+		gain := int64(n) * count
+		if n == 1 {
+			// Prefer common single bytes to reduce the cost of escaping.
 			gain *= 8
 		}
-
-		heap.Push(&pq, &Item{
-			value:    symbol,
-			priority: gain,
-		})
-	}
-
-	for code1 := 0; code1 < 512; code1 += 1 {
-		if b.count1[code1] > 0 {
-			addCandidate(string(b.table.Symbols[code1]), int(b.count1[code1]))
+		pq.push(Item{gain, int16(first), -1})
+		row := b.pairs[first]
+		if row == nil {
+			continue
 		}
-		for code2 := 0; code2 < 512; code2 += 1 {
-			if b.count2[code1][code2] > 0 {
-				s1 := b.table.Symbols[code1]
-				if len(s1)+len(b.table.Symbols[code2]) > MaxSymbolLength {
-					continue
-				}
-				s := string(s1) + string(b.table.Symbols[code2])
-				addCandidate(s, int(b.count2[code1][code2]))
+		for second, freq := range row[:] {
+			if freq == 0 {
+				continue
+			}
+			length := n + len(b.symbols[second])
+			if length <= MaxSymbolLength {
+				pq.push(Item{int64(length) * freq, int16(first), int16(second)})
 			}
 		}
+		clear(row[:])
 	}
+	b.candidates = pq
 
-	for nst.Nsymbols < 255 && pq.Len() > 0 {
-		item := heap.Pop(&pq).(*Item)
-		nst.insert(item.value)
-	}
-	nst.makeIndex()
-	return nst
-}
-
-func (b *builder) finalize() []byte {
-	output := []byte{0, 0, 0, 0, 0, 0, 0, 0}
-
-	for i := MaxSymbolLength; i > 0; i -= 1 {
-		var curLen uint8 = 0
-		for j := 256; j < 256+b.table.Nsymbols; j += 1 {
-			if len(b.table.Symbols[j]) == i {
-				output = append(output, b.table.Symbols[j]...)
-				curLen += 1
-			}
+	// Materialize only the winning pairs in a shared byte buffer.
+	winners := make([][]byte, min(len(pq), dict.MaxSymbols))
+	data := make([]byte, 0, len(winners)*MaxSymbolLength)
+	for i := range winners {
+		item := pq.pop()
+		s := b.symbols[item.first]
+		if item.second >= 0 {
+			start := len(data)
+			data = append(data, s...)
+			data = append(data, b.symbols[item.second]...)
+			s = data[start:len(data):len(data)]
 		}
-		output[MaxSymbolLength-i] = curLen
+		winners[i] = s
 	}
-	return output
-}
-
-func isEscapeCode(code uint16) int {
-	if code >= 256 {
-		return 0
-	} else {
-		return 1
-	}
+	return winners
 }

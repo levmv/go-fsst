@@ -11,7 +11,8 @@ const (
 	MaxSymbols      = 255
 	magic           = "GoFSST"
 	version         = 2
-	headerSize      = len(magic) + 1 + MaxSymbolLength
+	prefixSize      = 7 // Six magic bytes and one version byte. Keep untyped for fsst.MaxSize.
+	headerSize      = prefixSize + MaxSymbolLength
 	MaxSize         = headerSize + MaxSymbols*MaxSymbolLength
 )
 
@@ -74,7 +75,7 @@ func Parse(data []byte) ([][]byte, error) {
 	if data[len(magic)] != version {
 		return nil, fmt.Errorf("fsst: unsupported dictionary version %d", data[len(magic)])
 	}
-	body := data[len(magic)+1:]
+	body := data[prefixSize:]
 	count, err := Count(body)
 	if err != nil {
 		return nil, err
