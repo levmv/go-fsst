@@ -9,6 +9,10 @@
 // FSST logic and does not include the platform-specific SIMD batching
 // optimizations mentioned in the paper.
 //
+// Warning: v0.1 dictionaries can silently assign different codes across Go
+// toolchains. Use cmd/fsst-migrate from v0.1.2 with the writer's toolchain
+// to convert persisted dictionaries before upgrading to v0.2.
+//
 // The typical workflow is:
 //  1. Generate a dictionary from a collection of strings using Build.
 //  2. Create Compressor and Decompressor instances using the generated dictionary.

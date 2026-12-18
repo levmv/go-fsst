@@ -1,7 +1,13 @@
 # go-fsst
 
-Simple and straightforward implementation of [FSST](https://www.vldb.org/pvldb/vol13/p2649-boncz.pdf) compression algoritm.
+Simple and straightforward implementation of [FSST](https://www.vldb.org/pvldb/vol13/p2649-boncz.pdf) compression algorithm.
 
+> **Persisted data warning for v0.1.** Changing Go toolchains can silently
+> change the meaning of compressed records, including across Go 1.23 and
+> 1.24. This release keeps the v0.1 codec unchanged and includes
+> `fsst-migrate` to prepare dictionaries for v0.2.
+> [Check and migrate your dictionaries](MIGRATION.md) with the Go toolchain
+> that compressed the records.
 
 ```go
 package main
