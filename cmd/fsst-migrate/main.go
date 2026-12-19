@@ -1,5 +1,5 @@
 // Command fsst-migrate captures the v0.1 code assignments of this Go
-// toolchain and writes a portable v2 dictionary for go-fsst v0.2.
+// toolchain and writes a portable v2 dictionary for go-fsst v0.3.
 package main
 
 import (

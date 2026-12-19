@@ -1,4 +1,12 @@
 // Package dict implements version 2 of the go-fsst dictionary format.
+//
+// Format: 5-byte prefix "FSST\x02", followed by 8 one-byte symbol counts
+// for lengths 8 down to 1 (summing to at most 255), followed by the symbol
+// bytes in those length groups with no trailing data.
+//
+// Codes start at 0 (0xff is reserved for escaping a literal byte). Codes are
+// assigned by ascending first byte, preserving file order within each bucket
+// (longer symbols first, ties preserved).
 package dict
 
 import (
@@ -9,14 +17,15 @@ import (
 const (
 	MaxSymbolLength = 8
 	MaxSymbols      = 255
-	magic           = "GoFSST"
+	magic           = "FSST"
 	version         = 2
-	headerSize      = len(magic) + 1 + MaxSymbolLength
+	prefixSize      = 5 // Four magic bytes and one version byte. Keep untyped for fsst.MaxSize.
+	headerSize      = prefixSize + MaxSymbolLength
 	MaxSize         = headerSize + MaxSymbols*MaxSymbolLength
 )
 
 // ErrLegacy identifies a structurally valid, unversioned v0.1 dictionary.
-var ErrLegacy = errors.New("fsst: unversioned dictionary (use fsst-migrate from v0.1.2 with the writer's Go toolchain)")
+var ErrLegacy = errors.New("fsst: unversioned v0.1 dictionary (use fsst-migrate from v0.1.3 with the Go version that compressed the data)")
 
 // Encode groups symbols by decreasing length. The caller supplies at most
 // MaxSymbols nonempty symbols, each up to MaxSymbolLength bytes. The order
@@ -74,7 +83,7 @@ func Parse(data []byte) ([][]byte, error) {
 	if data[len(magic)] != version {
 		return nil, fmt.Errorf("fsst: unsupported dictionary version %d", data[len(magic)])
 	}
-	body := data[len(magic)+1:]
+	body := data[prefixSize:]
 	count, err := Count(body)
 	if err != nil {
 		return nil, err

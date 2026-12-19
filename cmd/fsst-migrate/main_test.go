@@ -16,7 +16,7 @@ func TestMigrate(t *testing.T) {
 	// Capture from v0.1.1. Sorting moves "bc" after "ba" even though it
 	// appears earlier in the old dictionary.
 	old := []byte("\x00\x00\x00\x00\x00\x01\x0a\x02abcacaaayabbcbbbobacacbay")
-	want := []byte("GoFSST\x02\x00\x00\x00\x00\x00\x01\x0a\x02abcacaaayabbbbobabccacbay")
+	want := []byte("FSST\x02\x00\x00\x00\x00\x00\x01\x0a\x02abcacaaayabbbbobabccacbay")
 	dir := t.TempDir()
 	src, dst := filepath.Join(dir, "old"), filepath.Join(dir, "new")
 	if err := os.WriteFile(src, old, 0600); err != nil {

@@ -10,8 +10,8 @@
 // optimizations mentioned in the paper.
 //
 // Warning: v0.1 dictionaries can silently assign different codes across Go
-// toolchains. Use cmd/fsst-migrate from v0.1.2 with the writer's toolchain
-// to convert persisted dictionaries before upgrading to v0.2.
+// toolchains. Use cmd/fsst-migrate from v0.1.3 with the Go version that
+// compressed the records to convert persisted dictionaries before upgrading to v0.3.
 //
 // The typical workflow is:
 //  1. Generate a dictionary from a collection of strings using Build.
