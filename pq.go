@@ -1,32 +1,31 @@
 package fsst
 
-// Item identifies a candidate by its source codes. A second code of -1
-// denotes a single symbol. Materialize the bytes only for the winners.
-type Item struct {
-	priority      int64
+type item struct {
+	priority int64
+	// Source symbol codes; second == -1 denotes a single symbol.
 	first, second int16
 }
 
 // This max-heap stores candidates by value. Prefer the left child on
 // ties and leave equal priorities in place, as in the v0.1 heap.
-type priorityQueue []Item
+type priorityQueue []item
 
-func (pq *priorityQueue) push(item Item) {
-	q := append(*pq, item)
+func (pq *priorityQueue) push(it item) {
+	q := append(*pq, it)
 	i := len(q) - 1
 	for i > 0 {
 		p := (i - 1) / 2
-		if q[p].priority >= item.priority {
+		if q[p].priority >= it.priority {
 			break
 		}
 		q[i] = q[p]
 		i = p
 	}
-	q[i] = item
+	q[i] = it
 	*pq = q
 }
 
-func (pq *priorityQueue) pop() Item {
+func (pq *priorityQueue) pop() item {
 	q := *pq
 	top, last := q[0], q[len(q)-1]
 	n := len(q) - 1

@@ -9,10 +9,10 @@ import (
 )
 
 func TestMigratedCodes(t *testing.T) {
-	// Fixed input and output of fsst-migrate from v0.1.2. The byte for "bc"
+	// Fixed input and output of fsst-migrate from v0.1.3. The byte for "bc"
 	// must remain 9, even though its position in the old file suggests 6.
 	legacy := []byte("\x00\x00\x00\x00\x00\x01\x0a\x02abcacaaayabbcbbbobacacbay")
-	migrated := []byte("GoFSST\x02\x00\x00\x00\x00\x00\x01\x0a\x02abcacaaayabbbbobabccacbay")
+	migrated := []byte("FSST\x02\x00\x00\x00\x00\x00\x01\x0a\x02abcacaaayabbbbobabccacbay")
 	plain := []byte("abaaacbobbabcayabcbcbabccacb")
 	encoded := []byte{4, 2, 1, 7, 6, 0, 3, 0, 9, 8, 9, 10, 11}
 
@@ -35,8 +35,8 @@ func TestMigratedCodes(t *testing.T) {
 func TestMigratedWriterOrder(t *testing.T) {
 	// Both writers used the same v0.1 dictionary with 13 pairs and one
 	// single byte, in file order "aaabacadaeafagahaiajakalbaa".
-	// fsst-migrate from v0.1.2 captures a different order for each writer.
-	const header = "GoFSST\x02\x00\x00\x00\x00\x00\x00\x0d\x01"
+	// fsst-migrate from v0.1.3 captures a different order for each writer.
+	const header = "FSST\x02\x00\x00\x00\x00\x00\x00\x0d\x01"
 	plain := []byte("aaabaiak")
 	for _, tc := range []struct {
 		writer, payload string

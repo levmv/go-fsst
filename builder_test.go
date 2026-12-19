@@ -23,7 +23,7 @@ func TestBuildFrequentSymbols(t *testing.T) {
 
 func TestBuildTieOrder(t *testing.T) {
 	data := strings.Fields("ab aa ac bo bb abc ay abc bc ba bc ca cb")
-	want := []byte("GoFSST\x02\x00\x00\x00\x00\x00\x01\x0a\x02abcaaabacaybabbbcbocacbay")
+	want := []byte("FSST\x02\x00\x00\x00\x00\x00\x01\x0a\x02abcaaabacaybabbbcbocacbay")
 	if got := Build(data); !bytes.Equal(got, want) {
 		t.Fatalf("dictionary = %q, want %q", got, want)
 	}

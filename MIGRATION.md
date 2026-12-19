@@ -24,15 +24,15 @@ For a valid v0.1 header, the length in bytes is eight plus the sum of
 `int(header[i]) * (8 - i)` for indices 0 through 7. Check the length
 against the field size. Trimming trailing zeros can remove symbol data.
 
-Run the v0.1.2 tool with the writer's Go version. The commands below use
+Run the v0.1.3 tool with the writer's Go version. The commands below use
 Go 1.23.12 as an example. Check the Go version printed by the tool.
 
 ```sh
 export GOTOOLCHAIN=go1.23.12
-go run github.com/levmv/go-fsst/cmd/fsst-migrate@v0.1.2 original.dict
+go run github.com/levmv/go-fsst/cmd/fsst-migrate@v0.1.3 original.dict
 ```
 
-With a local checkout of v0.1.2, substitute `go run ./cmd/fsst-migrate`
+With a local checkout of v0.1.3, substitute `go run ./cmd/fsst-migrate`
 for the versioned command.
 
 The fingerprint is SHA-256 over the symbols in code order, each preceded
@@ -47,8 +47,8 @@ even when the text is wrong.
 ## 2. Convert the dictionary
 
 ```sh
-go run github.com/levmv/go-fsst/cmd/fsst-migrate@v0.1.2 original.dict portable.dict
-go run github.com/levmv/go-fsst/cmd/fsst-migrate@v0.1.2 portable.dict
+go run github.com/levmv/go-fsst/cmd/fsst-migrate@v0.1.3 original.dict portable.dict
+go run github.com/levmv/go-fsst/cmd/fsst-migrate@v0.1.3 portable.dict
 ```
 
 The command verifies every code against the v0.1 decoder before creating
@@ -58,12 +58,12 @@ samples can assign different codes to existing data.
 
 ## 3. Switch readers and writers
 
-Use the converted dictionary with go-fsst v0.2.0. Keep separate files for
+Use the converted dictionary with go-fsst v0.3.0. Keep separate files for
 old and new binaries during the transition. The v0.1 codec cannot open the
-new dictionary, and the v0.2 codec rejects unversioned dictionaries.
+new dictionary, and the v0.3 codec rejects unversioned dictionaries.
 
 Check known records and any lookups that use compressed keys. The new
-dictionary is seven bytes longer. The maximum serialized size
-(`fsst.MaxSize`) increases from 2,048 to 2,055 bytes. Update any fixed
+dictionary is five bytes longer. The maximum serialized size
+(`fsst.MaxSize`) increases from 2,048 to 2,053 bytes. Update any fixed
 buffers, external length fields, checksums or file identifiers that
 refer to the serialized dictionary.

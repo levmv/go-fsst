@@ -7,15 +7,9 @@ import (
 	"github.com/levmv/go-fsst/internal/dict"
 )
 
-const (
-	SampleTarget = 1 << 14
-	SampleMax    = 1 << 15
-	SampleLine   = 512
-)
-
-// Build trains a versioned dictionary from sample strings. It never forms
-// symbols across record boundaries. An empty sample produces a valid
-// dictionary that encodes every input byte as an escaped literal.
+// Build trains a dictionary from sample strings without forming symbols
+// across string boundaries. An empty sample produces a valid dictionary
+// that encodes every input byte as an escaped literal.
 func Build(text []string) []byte {
 	var b builder
 	var literals [NumSymbols]byte
@@ -45,8 +39,8 @@ func Build(text []string) []byte {
 		clear(b.single[:])
 	}
 
-	// Training is over. Canonicalize ties for new dictionaries only.
-	// Migrated dictionaries must retain the writer's original tie order.
+	// Canonicalize tie order here rather than in dict.Encode so migrated
+	// dictionaries can preserve their original code order.
 	slices.SortFunc(symbols, bytes.Compare)
 	return dict.Encode(symbols)
 }
@@ -63,7 +57,7 @@ type builder struct {
 
 func (b *builder) count(text []string, fraction int) {
 	for i, str := range text {
-		// Grow the same deterministic sample each round, ending with all rows.
+		// Grow the same deterministic sample each round, ending with all strings.
 		h := uint64(i) * 2971215073
 		if len(str) == 0 || int((h^(h>>15))&127) > fraction {
 			continue
@@ -98,7 +92,7 @@ func (b *builder) selectSymbols() [][]byte {
 			// Prefer common single bytes to reduce the cost of escaping.
 			gain *= 8
 		}
-		pq.push(Item{gain, int16(first), -1})
+		pq.push(item{gain, int16(first), -1})
 		row := b.pairs[first]
 		if row == nil {
 			continue
@@ -109,7 +103,7 @@ func (b *builder) selectSymbols() [][]byte {
 			}
 			length := n + len(b.symbols[second])
 			if length <= MaxSymbolLength {
-				pq.push(Item{int64(length) * freq, int16(first), int16(second)})
+				pq.push(item{int64(length) * freq, int16(first), int16(second)})
 			}
 		}
 		clear(row[:])

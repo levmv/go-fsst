@@ -1,18 +1,12 @@
-// Package fsst compresses short byte strings such as URLs or log records
-// using a shared Fast Static Symbol Table (FSST). Each compressed string
-// can be decoded independently with the dictionary that encoded it.
-//
-// Use [Build] to train a dictionary, then reuse a [Compressor] and a
-// [Decompressor] across records. Keep the serialized dictionary alongside
-// stored records. Retraining can change code assignments.
-//
-// Version 0.2 reads versioned dictionaries only. To convert a v0.1
-// dictionary, run cmd/fsst-migrate from v0.1.2 with the Go toolchain that
-// compressed the records. See MIGRATION.md for details.
-//
-// The algorithm is described in "FSST: Fast Random Access String Compression"
+// Package fsst implements the Fast Static Symbol Table (FSST) compression
+// algorithm, as described in "FSST: Fast Random Access String Compression"
 // by Peter Boncz, Viktor Leis and Thomas Neumann
 // (https://www.vldb.org/pvldb/vol13/p2649-boncz.pdf).
+//
+// Use [Build] to train a shared dictionary, then reuse a [Compressor] and
+// [Decompressor] to compress and decompress individual byte slices
+// independently. Keep the exact serialized dictionary alongside persisted
+// data; retraining can assign different codes.
 package fsst
 
 import (
@@ -26,25 +20,26 @@ import (
 const (
 	// MaxSymbolLength is the longest byte sequence a code can represent.
 	MaxSymbolLength = dict.MaxSymbolLength
-	// NumSymbols includes the reserved escape code.
+	// NumSymbols is the code space size, including the reserved escape code.
 	NumSymbols = dict.MaxSymbols + 1
-	// MaxSize is the largest serialized dictionary in bytes, including its header.
+	// MaxSize is the maximum serialized dictionary size in bytes.
 	MaxSize = dict.MaxSize
 )
 
 const escapeMarker byte = 0xff
 
-// ErrLegacyDictionary signals an unversioned v0.1 dictionary that must be
-// converted with the writer's toolchain before use.
+// ErrLegacyDictionary is returned when loading an unversioned v0.1 dictionary.
+// Convert saved v0.1 dictionaries with cmd/fsst-migrate from v0.1.3 using the
+// Go version that compressed the data.
 var ErrLegacyDictionary = dict.ErrLegacy
 
-// Compressor encodes strings using a fixed dictionary. It is safe for
-// concurrent use after construction.
+// Compressor encodes byte slices using a fixed dictionary.
+// It is safe for concurrent use after construction.
 type Compressor struct {
 	table *symbolIndex
 }
 
-// NewCompressor loads a dictionary from [Build] or fsst-migrate.
+// NewCompressor creates a [Compressor] from a serialized dictionary.
 // It returns [ErrLegacyDictionary] for an unversioned v0.1 dictionary.
 func NewCompressor(data []byte) (*Compressor, error) {
 	syms, err := dict.Parse(data)
@@ -56,8 +51,7 @@ func NewCompressor(data []byte) (*Compressor, error) {
 	return c, nil
 }
 
-// Compress encodes a byte slice using the compressor's dictionary and
-// returns the compressed result.
+// Compress encodes input using the compressor's dictionary.
 func (c *Compressor) Compress(input []byte) []byte {
 	compressed := make([]byte, 0, len(input)/2)
 
@@ -73,14 +67,14 @@ func (c *Compressor) Compress(input []byte) []byte {
 	return compressed
 }
 
-// Decompressor decodes strings using a fixed dictionary. It is safe for
-// concurrent use after construction.
+// Decompressor decodes byte slices using a fixed dictionary.
+// It is safe for concurrent use after construction.
 type Decompressor struct {
 	data [NumSymbols][MaxSymbolLength]byte
 	lens [NumSymbols]byte
 }
 
-// NewDecompressor loads a dictionary from [Build] or fsst-migrate.
+// NewDecompressor creates a [Decompressor] from a serialized dictionary.
 // It returns [ErrLegacyDictionary] for an unversioned v0.1 dictionary.
 func NewDecompressor(data []byte) (*Decompressor, error) {
 	syms, err := dict.Parse(data)
@@ -97,8 +91,9 @@ func NewDecompressor(data []byte) (*Decompressor, error) {
 	return &d, nil
 }
 
-// Decompress decodes a record. It rejects undefined codes and incomplete
-// escapes. It cannot detect a valid code from a different dictionary.
+// Decompress decodes a compressed byte slice. It rejects undefined codes
+// and incomplete escapes, but cannot detect valid codes from a different
+// dictionary.
 func (d *Decompressor) Decompress(input []byte) ([]byte, error) {
 	var outputSize uint64
 	var scanPos uint
